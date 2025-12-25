@@ -1,0 +1,5 @@
+{
+  "name": "Spin Hero: AI Odyssey",
+  "description": "A physics-based puzzle platformer where you rotate the world to guide the hero. Features infinite AI-generated levels powered by Gemini.",
+  "requestFramePermissions": []
+}

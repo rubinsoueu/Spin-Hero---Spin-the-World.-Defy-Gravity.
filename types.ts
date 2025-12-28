@@ -17,7 +17,7 @@ export interface LevelObject {
   w: number;
   h: number;
   angle?: number; // in degrees
-  type: 'wall' | 'hazard' | 'platform';
+  type: 'wall' | 'hazard' | 'platform' | 'jump_pad';
 }
 
 export interface LevelData {

@@ -34,7 +34,7 @@ const levelSchema = {
           w: { type: Type.NUMBER },
           h: { type: Type.NUMBER },
           angle: { type: Type.NUMBER },
-          type: { type: Type.STRING, enum: ["wall", "hazard"] }
+          type: { type: Type.STRING, enum: ["wall", "hazard", "jump_pad"] }
         }
       }
     },
@@ -56,12 +56,14 @@ export const generateLevel = async (difficulty: string): Promise<LevelData> => {
     4. 'neon': Geometric, maze-like.
 
     Crucial Constraints:
-    1. VITAL: You MUST place a flat 'wall' platform (width: 120, height: 40) directly underneath the 'start' coordinates. The start Y should be about 40-50 pixels above this platform so the ball drops safely onto it.
-    2. Create a "container" or boundaries so the ball doesn't fly off screen easily (walls at edges).
+    1. VITAL: You MUST place a flat 'wall' platform (width: 140, height: 40) directly underneath the 'start' coordinates. The start Y should be about 50 pixels above this platform so the ball drops safely onto it.
+    2. OPEN WORLD: Do NOT enclose the level with walls at the edges. The world is toroidal (loops around). If the player falls off the bottom, they appear at the top.
     3. Use angled walls (10-45 degrees) to create ramps.
     4. 'hazards' should be placed on floors or walls to avoid.
-    5. Ensure the goal is reachable via rolling.
-    6. Don't overlap objects.
+    5. 'jump_pad': Use these small platforms (width ~60-80) to launch the player upwards to reach higher platforms or cross gaps.
+    6. Ensure the goal is reachable via rolling and jumping.
+    7. Don't overlap objects.
+    8. Ensure there is a floor or catch-mechanism below challenging jumps so the player doesn't fall forever.
     
     Return a valid JSON object matching the schema.
   `;
@@ -100,6 +102,7 @@ export const generateLevel = async (difficulty: string): Promise<LevelData> => {
         { x: 20, y: 300, w: 40, h: 600, type: 'wall', angle: 0 },
         { x: 780, y: 300, w: 40, h: 600, type: 'wall', angle: 0 },
         { x: 400, y: 300, w: 400, h: 20, type: 'wall', angle: 25 },
+        { x: 600, y: 500, w: 80, h: 20, type: 'jump_pad', angle: 0 },
       ]
     };
   }

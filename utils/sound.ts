@@ -13,7 +13,7 @@ const initAudio = () => {
   return audioCtx;
 };
 
-export const playSound = (type: 'bump' | 'gravity' | 'win' | 'lose', intensity: number = 1) => {
+export const playSound = (type: 'bump' | 'gravity' | 'win' | 'lose' | 'jump', intensity: number = 1) => {
   const ctx = initAudio();
   if (!ctx) return;
 
@@ -53,6 +53,27 @@ export const playSound = (type: 'bump' | 'gravity' | 'win' | 'lose', intensity: 
       
       osc.start(now);
       osc.stop(now + 0.3);
+      break;
+
+    case 'jump':
+      // Springy "boing" / laser sound
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(300, now);
+      osc.frequency.linearRampToValueAtTime(600, now + 0.1);
+      
+      // Filter for a more rounded sound
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1000;
+      osc.disconnect();
+      osc.connect(filter);
+      filter.connect(gainNode);
+
+      gainNode.gain.setValueAtTime(0.3, now);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+      
+      osc.start(now);
+      osc.stop(now + 0.15);
       break;
 
     case 'win':

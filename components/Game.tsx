@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Matter from 'matter-js';
 import { GameState, LevelData } from '../types';
 import { CANVAS_WIDTH, CANVAS_HEIGHT, PHYSICS_OPTS, THEMES } from '../constants';
-import { RotateCcw, Pause, Play, ArrowLeft, ArrowRight, CornerDownLeft, ArrowUp, ArrowDown, Gauge, Skull } from 'lucide-react';
+import { RotateCcw, Pause, Play, ArrowLeft, ArrowRight, CornerDownLeft, ArrowUp, ArrowDown, Gauge, Skull, Globe, Moon, Disc, Circle, CircleDashed, Feather } from 'lucide-react';
 import { playSound } from '../utils/sound';
 
 interface GameProps {
@@ -11,6 +11,15 @@ interface GameProps {
   onExit: () => void;
   deaths: number;
 }
+
+const GRAVITY_MODES = {
+  Void: 0.0001,
+  Moon: 0.0005,
+  Mars: 0.0009,
+  Earth: 0.0015,
+  Jupiter: 0.0025,
+  Blackhole: 0.0035
+};
 
 export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -26,7 +35,9 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
     goalBody: null as Matter.Body | null,
     isOver: false,
     particles: [] as {x: number, y: number, life: number, color: string, vx: number, vy: number, size: number}[],
-    stars: [] as {x: number, y: number, size: number, alpha: number}[], // Background stars
+    // Two layers of stars for parallax
+    starsBack: [] as {x: number, y: number, size: number, alpha: number}[], 
+    starsFront: [] as {x: number, y: number, size: number, alpha: number}[],
     startTime: Date.now(),
     // Camera State
     camX: level.start.x,
@@ -40,6 +51,7 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
   const [rotationDeg, setRotationDeg] = useState(0);
   const [sensitivity, setSensitivity] = useState(1.0); // Default 1.0 multiplier
   const [gravityInverted, setGravityInverted] = useState(false);
+  const [gravityMode, setGravityMode] = useState<keyof typeof GRAVITY_MODES>('Earth');
 
   // Initialize Physics Engine
   useEffect(() => {
@@ -48,17 +60,28 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
     if (engineRef.current) Matter.Engine.clear(engineRef.current);
     if (renderRef.current) cancelAnimationFrame(renderRef.current);
 
-    // Initialize Stars for background
-    const stars = [];
-    for(let i=0; i<100; i++) {
-        stars.push({
+    // Initialize Stars for background (2 Layers)
+    const starsBack = [];
+    for(let i=0; i<150; i++) {
+        starsBack.push({
+            x: (Math.random() - 0.5) * 4000,
+            y: (Math.random() - 0.5) * 4000,
+            size: Math.random() * 1.5 + 0.5,
+            alpha: Math.random() * 0.4 + 0.1
+        });
+    }
+    gameStateRef.current.starsBack = starsBack;
+
+    const starsFront = [];
+    for(let i=0; i<80; i++) {
+        starsFront.push({
             x: (Math.random() - 0.5) * 3000,
             y: (Math.random() - 0.5) * 3000,
             size: Math.random() * 2 + 1,
-            alpha: Math.random() * 0.5 + 0.1
+            alpha: Math.random() * 0.6 + 0.2
         });
     }
-    gameStateRef.current.stars = stars;
+    gameStateRef.current.starsFront = starsFront;
 
     const Engine = Matter.Engine,
           Runner = Matter.Runner,
@@ -68,44 +91,42 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
           Vector = Matter.Vector;
 
     const engine = Engine.create();
-    // Default gravity down
+    // Default gravity direction
     engine.gravity.y = 1;
     engine.gravity.x = 0;
+    // Set initial scale
+    engine.gravity.scale = GRAVITY_MODES['Earth'];
+    
     engineRef.current = engine;
 
     const world = engine.world;
     const walls: Matter.Body[] = [];
     const hazards: Matter.Body[] = [];
-
-    // Safety Bounds
-    const safeBounds = [
-        Bodies.rectangle(CANVAS_WIDTH/2, -1000, 3000, 100, { isStatic: true, label: 'boundary' }),
-        Bodies.rectangle(CANVAS_WIDTH/2, CANVAS_HEIGHT + 1000, 3000, 100, { isStatic: true, label: 'boundary' }),
-        Bodies.rectangle(-1000, CANVAS_HEIGHT/2, 100, 3000, { isStatic: true, label: 'boundary' }),
-        Bodies.rectangle(CANVAS_WIDTH + 1000, CANVAS_HEIGHT/2, 100, 3000, { isStatic: true, label: 'boundary' }),
-    ];
-    Composite.add(world, safeBounds);
+    const jumpPads: Matter.Body[] = [];
 
     // --- Safety Platform ---
     // Automatically create a platform under the start position to ensure the user doesn't fall immediately.
-    // Platform is placed 40px below start Y.
-    const safetyPlatform = Bodies.rectangle(level.start.x, level.start.y + 45, 120, 30, {
+    // Platform is placed 45px below start Y.
+    const safetyPlatform = Bodies.rectangle(level.start.x, level.start.y + 45, 140, 30, {
         isStatic: true,
         label: 'wall', // Treat as wall
         render: {
             // @ts-ignore
-            w: 120, h: 30
+            w: 140, h: 30
         }
     });
     walls.push(safetyPlatform);
 
     level.objects.forEach(obj => {
       const isHazard = obj.type === 'hazard';
+      const isJumpPad = obj.type === 'jump_pad';
+      
       const body = Bodies.rectangle(obj.x, obj.y, obj.w, obj.h, {
         isStatic: true,
         angle: (obj.angle || 0) * (Math.PI / 180),
         label: obj.type,
-        friction: 0.5,
+        friction: isJumpPad ? 0 : 0.5,
+        restitution: isJumpPad ? 0 : 0, // We handle jump manually
         render: {
            // Store dimensions for custom renderer
            // @ts-ignore
@@ -113,9 +134,10 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
         }
       });
       if (isHazard) hazards.push(body);
+      else if (isJumpPad) jumpPads.push(body);
       else walls.push(body);
     });
-    Composite.add(world, [...walls, ...hazards]);
+    Composite.add(world, [...walls, ...hazards, ...jumpPads]);
 
     const goal = Bodies.rectangle(level.goal.x, level.goal.y, level.goal.w, level.goal.h, {
       isStatic: true,
@@ -135,6 +157,36 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
     gameStateRef.current.heroBody = hero;
     Composite.add(world, hero);
 
+    // --- Screen Wrapping Logic ---
+    Events.on(engine, 'afterUpdate', () => {
+        const hero = gameStateRef.current.heroBody;
+        if (!hero) return;
+        
+        const { x, y } = hero.position;
+        // Define world bounds for looping. 
+        // Using a safe margin around the canvas size (800x600)
+        // Increased margin to make the "loop" feel further out
+        const margin = 600;
+        const minX = -margin;
+        const maxX = CANVAS_WIDTH + margin;
+        const minY = -margin;
+        const maxY = CANVAS_HEIGHT + margin;
+        
+        let newX = x;
+        let newY = y;
+        let didTeleport = false;
+
+        if (x < minX) { newX = maxX - 10; didTeleport = true; }
+        else if (x > maxX) { newX = minX + 10; didTeleport = true; }
+        
+        if (y < minY) { newY = maxY - 10; didTeleport = true; }
+        else if (y > maxY) { newY = minY + 10; didTeleport = true; }
+
+        if (didTeleport) {
+            Matter.Body.setPosition(hero, { x: newX, y: newY });
+        }
+    });
+
     Events.on(engine, 'collisionStart', (event) => {
       event.pairs.forEach((pair) => {
         const { bodyA, bodyB } = pair;
@@ -143,11 +195,13 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
         // --- HERO COLLISION HANDLING ---
         if (labels.includes('hero')) {
           
+          const hero = bodyA.label === 'hero' ? bodyA : bodyB;
+
           // 1. Game Logic (Win/Die)
           if (labels.includes('hazard')) {
              playSound('lose');
              handleGameOver(false);
-             return; // Stop processing other effects if dead
+             return; 
           }
           if (labels.includes('goal')) {
              playSound('win');
@@ -155,32 +209,55 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
              return;
           }
 
-          // 2. Physics Effects (Wall hit)
+          // 2. Jump Pad Logic
+          if (labels.includes('jump_pad')) {
+             const pad = bodyA.label === 'jump_pad' ? bodyA : bodyB;
+             const angle = pad.angle;
+             // Push hero "Up" relative to the pad (local Y-axis is usually normal)
+             // Vector for normal: x: sin(angle), y: -cos(angle)
+             const forceMag = 0.08; // Strong impulse
+             Matter.Body.applyForce(hero, hero.position, {
+                 x: Math.sin(angle) * forceMag,
+                 y: -Math.cos(angle) * forceMag
+             });
+             playSound('jump');
+             
+             // Sparkles at jump
+             for(let i=0; i<10; i++) {
+                 gameStateRef.current.particles.push({
+                     x: hero.position.x, 
+                     y: hero.position.y,
+                     life: 0.8, 
+                     color: '#FFFFFF',
+                     vx: (Math.random() - 0.5) * 5, 
+                     vy: (Math.random() - 0.5) * 5,
+                     size: Math.random() * 3 + 1
+                 });
+             }
+          }
+
+          // 3. Physics Effects (Wall hit)
           if (labels.includes('wall') || labels.includes('boundary')) {
               // Calculate relative velocity for impact intensity
               const velocityRel = Vector.sub(bodyA.velocity, bodyB.velocity);
               const speed = Vector.magnitude(velocityRel);
               
-              // Only trigger effects on significant impacts
               if (speed > 2) {
-                  // Normalize intensity (2 to 15 maps to 0 to 1)
                   const intensity = Math.min((speed - 2) / 10, 1);
                   playSound('bump', intensity);
 
-                  // Spawn "Dust" particles at contact point
-                  // pair.collision.supports contains the contact points
+                  // Spawn "Dust"
                   const contacts = pair.collision.supports;
                   if (contacts && contacts.length > 0) {
                       const contact = contacts[0];
                       const theme = THEMES[level.theme];
                       
-                      // Spawn burst
                       for(let i=0; i<Math.ceil(speed * 2); i++) {
                           gameStateRef.current.particles.push({
                               x: contact.x, 
                               y: contact.y,
                               life: 1.0, 
-                              color: theme.wall_border, // Dust color matches walls
+                              color: theme.wall_border, 
                               vx: (Math.random() - 0.5) * speed, 
                               vy: (Math.random() - 0.5) * speed,
                               size: Math.random() * 3 + 1
@@ -197,24 +274,29 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
       if (gameStateRef.current.isOver) return;
       gameStateRef.current.isOver = true;
       if (won) {
-          // Sparkles
-          for(let i=0; i<50; i++) {
+          // Sparkles - Win Celebration
+          const colors = ['#FFD700', '#FFFFFF', '#00FFFF', '#FF00FF', '#76FF03'];
+          for(let i=0; i<100; i++) {
+              const angle = Math.random() * Math.PI * 2;
+              const speed = Math.random() * 15 + 2;
               gameStateRef.current.particles.push({
                   x: level.goal.x, y: level.goal.y,
-                  life: 1.0, color: '#FFD700',
-                  vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10,
-                  size: Math.random() * 5 + 2
+                  life: Math.random() * 0.5 + 1.0, 
+                  color: colors[Math.floor(Math.random() * colors.length)],
+                  vx: Math.cos(angle) * speed, 
+                  vy: Math.sin(angle) * speed,
+                  size: Math.random() * 6 + 2
               });
           }
       } else {
           // Explosion
           if(gameStateRef.current.heroBody) {
              const {x, y} = gameStateRef.current.heroBody.position;
-             for(let i=0; i<30; i++) {
+             for(let i=0; i<40; i++) {
                 gameStateRef.current.particles.push({
                     x, y, life: 1.0, color: '#FF4081',
-                    vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10,
-                    size: Math.random() * 4 + 2
+                    vx: (Math.random()-0.5)*12, vy: (Math.random()-0.5)*12,
+                    size: Math.random() * 5 + 2
                 });
              }
           }
@@ -244,7 +326,6 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
         ctx.closePath();
         ctx.fill();
         
-        // Shadow/Depth for spikes
         ctx.fillStyle = 'rgba(0,0,0,0.2)';
         ctx.beginPath();
         for(let i=0; i<spikeCount; i++) {
@@ -257,20 +338,16 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
 
     // Helper: Draw Block
     const drawBlock = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-        // Main block body
         ctx.fillStyle = theme.wall_fill;
         ctx.fillRect(-w/2, -h/2, w, h);
         
-        // Border/Bevel
         ctx.lineWidth = 4;
         ctx.strokeStyle = theme.wall_border;
         ctx.strokeRect(-w/2, -h/2, w, h);
 
-        // Grass/Top texture
         ctx.fillStyle = theme.grass;
         ctx.fillRect(-w/2 - 2, -h/2 - 4, w + 4, 10);
         
-        // Grass overhang details
         ctx.beginPath();
         ctx.moveTo(-w/2, -h/2 + 6);
         for(let i=0; i<w/10; i++) {
@@ -279,40 +356,61 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
         ctx.fill();
     };
 
+    // Helper: Draw Jump Pad
+    const drawJumpPad = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+        const time = Date.now() / 200;
+        const pulse = Math.sin(time) * 5;
+
+        // Base
+        ctx.fillStyle = '#333';
+        ctx.fillRect(-w/2, h/2 - 5, w, 5);
+
+        // Pad Surface
+        ctx.fillStyle = theme.jump_pad;
+        ctx.shadowColor = theme.jump_pad;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.roundRect(-w/2 + 2, -h/2, w - 4, h - 5, 5);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Inner Rings
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-w/2 + 10, 0);
+        ctx.lineTo(w/2 - 10, 0);
+        ctx.stroke();
+    };
+
     // Helper: Draw Hero
     const drawHero = (ctx: CanvasRenderingContext2D, body: Matter.Body) => {
         const r = 20;
         ctx.translate(body.position.x, body.position.y);
         ctx.rotate(body.angle);
         
-        // Body
         const grad = ctx.createRadialGradient(-5, -5, 2, 0, 0, 20);
         grad.addColorStop(0, '#FFFFFF');
         grad.addColorStop(0.3, theme.hero);
-        grad.addColorStop(1, '#C2185B'); // Darker shade of hero
+        grad.addColorStop(1, '#C2185B'); 
         ctx.fillStyle = grad;
         ctx.beginPath(); ctx.arc(0,0,r,0,2*Math.PI); ctx.fill();
 
-        // Eyes
         ctx.fillStyle = 'white';
-        // Flip eyes if gravity is inverted
         const eyeY = gameStateRef.current.gravityInverted ? 5 : -5;
-        ctx.beginPath(); ctx.arc(8, eyeY, 6, 0, 2*Math.PI); ctx.fill(); // Right
-        ctx.beginPath(); ctx.arc(-8, eyeY, 6, 0, 2*Math.PI); ctx.fill(); // Left
+        ctx.beginPath(); ctx.arc(8, eyeY, 6, 0, 2*Math.PI); ctx.fill(); 
+        ctx.beginPath(); ctx.arc(-8, eyeY, 6, 0, 2*Math.PI); ctx.fill(); 
         
-        // Pupils
         ctx.fillStyle = 'black';
         const speed = Math.sqrt(body.velocity.x**2 + body.velocity.y**2);
         const pupilOffset = Math.min(speed, 3);
         ctx.beginPath(); ctx.arc(8 + pupilOffset, eyeY, 2.5, 0, 2*Math.PI); ctx.fill();
         ctx.beginPath(); ctx.arc(-8 + pupilOffset, eyeY, 2.5, 0, 2*Math.PI); ctx.fill();
 
-        // Mouth
         ctx.beginPath();
         ctx.strokeStyle = 'black';
         ctx.lineWidth = 2;
         if (gameStateRef.current.gravityInverted) {
-             // Sad/Confused mouth when upside down
              ctx.arc(0, -5, 5, Math.PI + 0.2, 2*Math.PI - 0.2);
         } else {
              ctx.arc(0, 5, 5, 0.2, Math.PI - 0.2);
@@ -333,47 +431,47 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
       }
 
       // --- Draw Background ---
-      // Gradient Sky
       const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
       grad.addColorStop(0, theme.bg_top);
       grad.addColorStop(1, theme.bg_bottom);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      // Parallax Stars / Pattern
+      // --- Parallax Stars ---
       ctx.save();
-      // Move to center to rotate
       ctx.translate(CANVAS_WIDTH/2, CANVAS_HEIGHT/2);
-      ctx.rotate(-gameStateRef.current.rotation * 0.1); // Slow visual rotation for background
-      
-      // Parallax Offset based on Camera
-      const pX = -gameStateRef.current.camX * 0.2;
-      const pY = -gameStateRef.current.camY * 0.2;
-      ctx.translate(pX, pY);
-
-      gameStateRef.current.stars.forEach(star => {
+      ctx.rotate(-gameStateRef.current.rotation * 0.05); 
+      const pX1 = -gameStateRef.current.camX * 0.05;
+      const pY1 = -gameStateRef.current.camY * 0.05;
+      ctx.translate(pX1, pY1);
+      gameStateRef.current.starsBack.forEach(star => {
           ctx.fillStyle = `rgba(255, 255, 255, ${star.alpha})`;
-          ctx.beginPath();
-          ctx.arc(star.x, star.y, star.size, 0, Math.PI*2);
-          ctx.fill();
+          ctx.beginPath(); ctx.arc(star.x, star.y, star.size, 0, Math.PI*2); ctx.fill();
       });
       ctx.restore();
 
+       ctx.save();
+       ctx.translate(CANVAS_WIDTH/2, CANVAS_HEIGHT/2);
+       ctx.rotate(-gameStateRef.current.rotation * 0.15); 
+       const pX2 = -gameStateRef.current.camX * 0.15;
+       const pY2 = -gameStateRef.current.camY * 0.15;
+       ctx.translate(pX2, pY2);
+       gameStateRef.current.starsFront.forEach(star => {
+           ctx.fillStyle = `rgba(255, 255, 255, ${star.alpha})`;
+           ctx.beginPath(); ctx.arc(star.x, star.y, star.size, 0, Math.PI*2); ctx.fill();
+       });
+       ctx.restore();
+
       ctx.save();
       
-      // --- DYNAMIC CAMERA (Smash Bros Style) ---
+      // --- DYNAMIC CAMERA ---
       if (heroBody && goalBody) {
-        // 1. Get Positions relative to World Origin (0,0)
         const hPos = heroBody.position;
         const gPos = goalBody.position;
-
         const r = gameStateRef.current.rotation;
 
-        // 2. Project to Screen Space (Visual Rotation is -r)
-        // Transform: Rotate(-r)
         const screenCos = Math.cos(-r);
         const screenSin = Math.sin(-r);
-        
         const rotateToScreen = (p: {x: number, y: number}) => ({
             x: p.x * screenCos - p.y * screenSin,
             y: p.x * screenSin + p.y * screenCos
@@ -381,8 +479,6 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
 
         const hScreen = rotateToScreen(hPos);
         const gScreen = rotateToScreen(gPos);
-
-        // 3. Determine Bounding Box in Screen Space
         const padding = 150;
         const minX = Math.min(hScreen.x, gScreen.x) - padding;
         const maxX = Math.max(hScreen.x, gScreen.x) + padding;
@@ -391,51 +487,43 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
 
         const width = maxX - minX;
         const height = maxY - minY;
-
-        // 4. Calculate Desired Zoom
         const zoomX = CANVAS_WIDTH / width;
         const zoomY = CANVAS_HEIGHT / height;
         let targetZoom = Math.min(zoomX, zoomY);
-
-        // Clamp Zoom
         targetZoom = Math.min(Math.max(targetZoom, 0.4), 1.2);
 
-        // 5. Calculate Target Center (in Screen Space)
         const centerScreen = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-
-        // 6. Convert Target Center back to World Space
-        // Transform: Rotate(+r) to undo the Screen Rotation
         const worldCos = Math.cos(r);
         const worldSin = Math.sin(r);
 
         const targetCamX = centerScreen.x * worldCos - centerScreen.y * worldSin;
         const targetCamY = centerScreen.x * worldSin + centerScreen.y * worldCos;
 
-        // 7. Smoothly Interpolate Camera
         const damp = 0.05;
         gameStateRef.current.camZoom += (targetZoom - gameStateRef.current.camZoom) * damp;
         gameStateRef.current.camX += (targetCamX - gameStateRef.current.camX) * damp;
         gameStateRef.current.camY += (targetCamY - gameStateRef.current.camY) * damp;
       }
 
-      // --- Apply Camera Transform ---
-      // 1. Move to Screen Center
       ctx.translate(CANVAS_WIDTH/2, CANVAS_HEIGHT/2);
-      
-      // 2. Scale
       const zoom = gameStateRef.current.camZoom;
       ctx.scale(zoom, zoom);
-
-      // 3. Rotate World
       ctx.rotate(-gameStateRef.current.rotation);
-      
-      // 4. Translate to Camera Position (World Space)
       ctx.translate(-gameStateRef.current.camX, -gameStateRef.current.camY);
 
       // --- Draw Goal ---
       if (goalBody && !gameStateRef.current.isOver) {
           ctx.translate(goalBody.position.x, goalBody.position.y);
           const time = Date.now() / 1000;
+          
+          // Enhanced Pulse for Win
+          const glowSize = level.goal.w + Math.sin(time * 3) * 10;
+          const glowGrad = ctx.createRadialGradient(0, 0, level.goal.w/2, 0, 0, glowSize);
+          glowGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+          glowGrad.addColorStop(1, 'rgba(255, 215, 0, 0.2)');
+          ctx.fillStyle = glowGrad;
+          ctx.beginPath(); ctx.arc(0, 0, glowSize, 0, Math.PI*2); ctx.fill();
+
           for(let i=0; i<3; i++) {
               ctx.rotate(time * (i+1));
               ctx.strokeStyle = i%2===0 ? theme.goal : 'white';
@@ -450,6 +538,22 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
           ctx.globalAlpha = 0.5;
           ctx.beginPath(); ctx.arc(0,0, level.goal.w/3, 0, Math.PI*2); ctx.fill();
           ctx.globalAlpha = 1.0;
+          ctx.translate(-goalBody.position.x, -goalBody.position.y);
+      }
+      
+      // Goal Celebration (Post Win)
+      if (gameStateRef.current.isOver && goalBody) {
+          ctx.translate(goalBody.position.x, goalBody.position.y);
+          const time = Date.now() / 100;
+          const beamHeight = 2000;
+          
+          // Light Beam
+          const beamGrad = ctx.createLinearGradient(0, 0, 0, -beamHeight);
+          beamGrad.addColorStop(0, 'rgba(255, 215, 0, 0.5)');
+          beamGrad.addColorStop(1, 'rgba(255, 215, 0, 0)');
+          ctx.fillStyle = beamGrad;
+          ctx.beginPath(); ctx.rect(-50, -beamHeight, 100, beamHeight); ctx.fill();
+          
           ctx.translate(-goalBody.position.x, -goalBody.position.y);
       }
 
@@ -467,6 +571,8 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
 
         if (body.label === 'hazard') {
             drawSpikes(ctx, w, h);
+        } else if (body.label === 'jump_pad') {
+            drawJumpPad(ctx, w, h);
         } else {
             drawBlock(ctx, w, h);
         }
@@ -510,7 +616,10 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
 
   // Sync state refs for input loop
   const sensitivityRef = useRef(1.0);
+  const gravityRef = useRef(gravityMode);
+  
   useEffect(() => { sensitivityRef.current = sensitivity; }, [sensitivity]);
+  useEffect(() => { gravityRef.current = gravityMode; }, [gravityMode]);
 
   // Input Handling
   useEffect(() => {
@@ -552,9 +661,12 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
 
       // Apply Gravity Vector
       const r = gameStateRef.current.rotation;
-      const gDir = gameStateRef.current.gravityInverted ? -1 : 1; // 1 = down, -1 = up
+      const gDir = gameStateRef.current.gravityInverted ? -1 : 1; 
 
       if (engineRef.current) {
+        // Update gravity scale from ref
+        engineRef.current.gravity.scale = GRAVITY_MODES[gravityRef.current];
+
         // X is inverted due to visual rotation compensation
         // GDir inverts the whole vector logic
         engineRef.current.gravity.x = -Math.sin(r) * gDir;
@@ -612,22 +724,79 @@ export const Game: React.FC<GameProps> = ({ level, onGameOver, onExit, deaths })
         </div>
       </div>
 
-       {/* HUD Center - Sensitivity Slider */}
-       <div className="absolute top-6 left-1/2 -translate-x-1/2 flex flex-col items-center bg-black/40 backdrop-blur-md px-6 py-2 rounded-2xl text-white border border-white/10 shadow-xl z-10">
-        <div className="flex items-center gap-2 mb-1">
-          <Gauge className="w-4 h-4 text-pink-400" />
-          <span className="text-xs font-bold uppercase tracking-wider text-pink-100">Sensitivity</span>
+       {/* HUD Center - Sensitivity & Gravity */}
+       <div className="absolute top-6 left-1/2 -translate-x-1/2 flex items-center gap-6 bg-black/40 backdrop-blur-md px-6 py-2 rounded-2xl text-white border border-white/10 shadow-xl z-10">
+        {/* Sensitivity */}
+        <div className="flex flex-col items-center">
+            <div className="flex items-center gap-2 mb-1">
+            <Gauge className="w-4 h-4 text-pink-400" />
+            <span className="text-xs font-bold uppercase tracking-wider text-pink-100">Sensitivity</span>
+            </div>
+            <input 
+            type="range" 
+            min="0.5" 
+            max="3.0" 
+            step="0.1" 
+            value={sensitivity} 
+            onChange={(e) => setSensitivity(parseFloat(e.target.value))}
+            className="w-24 h-2 bg-white/20 rounded-lg appearance-none cursor-pointer accent-pink-500 hover:accent-pink-400 transition-all"
+            />
+            <div className="text-[10px] text-white/60 font-mono mt-1">{sensitivity.toFixed(1)}x</div>
         </div>
-        <input 
-          type="range" 
-          min="0.5" 
-          max="3.0" 
-          step="0.1" 
-          value={sensitivity} 
-          onChange={(e) => setSensitivity(parseFloat(e.target.value))}
-          className="w-32 h-2 bg-white/20 rounded-lg appearance-none cursor-pointer accent-pink-500 hover:accent-pink-400 transition-all"
-        />
-        <div className="text-[10px] text-white/60 font-mono mt-1">{sensitivity.toFixed(1)}x</div>
+
+        <div className="w-[1px] h-8 bg-white/20" />
+
+        {/* Gravity Selector */}
+        <div className="flex flex-col items-center">
+            <div className="flex items-center gap-2 mb-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-blue-200">Gravity</span>
+            </div>
+            <div className="flex bg-white/10 rounded-lg p-1 gap-1">
+                <button 
+                  onClick={() => setGravityMode('Void')} 
+                  className={`p-1 rounded transition-colors ${gravityMode==='Void' ? 'bg-cyan-500 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                  title="Void (Micro Gravity)"
+                >
+                    <Feather size={14}/>
+                </button>
+                <button 
+                  onClick={() => setGravityMode('Moon')} 
+                  className={`p-1 rounded transition-colors ${gravityMode==='Moon' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                  title="Moon"
+                >
+                    <Moon size={14}/>
+                </button>
+                <button 
+                  onClick={() => setGravityMode('Mars')} 
+                  className={`p-1 rounded transition-colors ${gravityMode==='Mars' ? 'bg-red-500 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                  title="Mars"
+                >
+                    <Circle size={14}/>
+                </button>
+                <button 
+                  onClick={() => setGravityMode('Earth')} 
+                  className={`p-1 rounded transition-colors ${gravityMode==='Earth' ? 'bg-blue-500 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                  title="Earth"
+                >
+                    <Globe size={14}/>
+                </button>
+                <button 
+                  onClick={() => setGravityMode('Jupiter')} 
+                  className={`p-1 rounded transition-colors ${gravityMode==='Jupiter' ? 'bg-orange-500 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                  title="Jupiter"
+                >
+                    <CircleDashed size={14}/>
+                </button>
+                <button 
+                  onClick={() => setGravityMode('Blackhole')} 
+                  className={`p-1 rounded transition-colors ${gravityMode==='Blackhole' ? 'bg-purple-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                  title="Blackhole"
+                >
+                    <Disc size={14}/>
+                </button>
+            </div>
+            <div className="text-[10px] text-white/60 font-mono mt-1">{gravityMode}</div>
+        </div>
       </div>
 
       {/* Touch Controls (Visual Only) */}

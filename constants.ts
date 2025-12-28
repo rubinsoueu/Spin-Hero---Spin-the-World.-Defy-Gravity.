@@ -18,6 +18,7 @@ export const THEMES = {
     wall_border: '#3E2723',
     grass: '#76FF03',
     hazard: '#D50000',
+    jump_pad: '#FF6D00', // Orange mushroom
     goal: '#FFD700',
     hero: '#FF4081'
   },
@@ -28,6 +29,7 @@ export const THEMES = {
     wall_border: '#0288D1',
     grass: '#E1F5FE', // Snow
     hazard: '#FF6D00',
+    jump_pad: '#651FFF', // Deep Purple
     goal: '#00E676',
     hero: '#FFEA00'
   },
@@ -38,6 +40,7 @@ export const THEMES = {
     wall_border: '#000000',
     grass: '#FF5722', // Magma top
     hazard: '#D50000',
+    jump_pad: '#FFFF00', // Bright Yellow
     goal: '#00B0FF',
     hero: '#FFFFFF'
   },
@@ -48,6 +51,7 @@ export const THEMES = {
     wall_border: '#00E676',
     grass: '#00E676', // Neon top
     hazard: '#F50057',
+    jump_pad: '#AA00FF', // Purple Neon
     goal: '#2979FF',
     hero: '#00E5FF'
   }
@@ -66,6 +70,7 @@ export const INITIAL_LEVELS: any[] = [
       { x: 200, y: 350, w: 200, h: 40, type: 'wall', angle: 10 },
       { x: 500, y: 250, w: 200, h: 40, type: 'wall', angle: -10 },
       { x: 300, y: 500, w: 100, h: 40, type: 'hazard', angle: 0 },
+      { x: 400, y: 300, w: 60, h: 20, type: 'jump_pad', angle: 0 },
     ]
   }
 ];
